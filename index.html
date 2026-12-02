@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Dynamic Biometrics - Typing Analysis</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; background: #f4f4f9; }
+    .card { background: white; padding: 25px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+    .phrase { background: #eef2ff; padding: 12px; border-left: 4px solid #4f46e5; font-family: monospace; font-size: 1.1em; margin: 15px 0; user-select: none; }
+    input, select, button { width: 100%; padding: 10px; margin: 8px 0; border-radius: 6px; border: 1px solid #ccc; box-sizing: border-box; font-size: 1em; }
+    button { background: #4f46e5; color: white; border: none; cursor: pointer; font-weight: bold; }
+    button:hover { background: #4338ca; }
+    .secondary { background: #059669; }
+    .secondary:hover { background: #047857; }
+    #result { margin-top: 15px; padding: 12px; border-radius: 6px; display: none; white-space: pre-line; }
+    .success { background: #dcfce7; color: #166534; }
+    .error { background: #fee2e2; color: #991b1b; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Keystroke Dynamics Biometrics</h2>
+    <label>Username:</label>
+    <input type="text" id="username" placeholder="e.g., tyhia or thomas" required>
+
+    <label>Mode:</label>
+    <select id="mode">
+      <option value="enroll">1. Enroll (Build Typing Profile)</option>
+      <option value="verify">2. Authenticate (Test Login)</option>
+    </select>
+
+    <p>Type the exact phrase below (do not copy-paste):</p>
+    <div class="phrase" id="target-phrase">secure typing biometric 2026</div>
+
+    <input type="text" id="typing-box" placeholder="Start typing here..." autocomplete="off">
+    <button onclick="submitSample()">Submit Typing Sample</button>
+    <button class="secondary" onclick="runEvaluation()">Generate FMR / FNMR & ROC-AUC Graph</button>
+
+    <div id="result"></div>
+  </div>
+
+  <script>
+    const targetPhrase = document.getElementById("target-phrase").innerText;
+    const typingBox = document.getElementById("typing-box");
+    const resultDiv = document.getElementById("result");
+
+    let keyDownTimes = {};
+    let lastKeyUpTime = null;
+    let dwellTimes = [];
+    let flightTimes = [];
+    let errorCount = 0;
+
+    function resetTracker() {
+      keyDownTimes = {};
+      lastKeyUpTime = null;
+      dwellTimes = [];
+      flightTimes = [];
+      errorCount = 0;
+      typingBox.value = "";
+    }
+
+    typingBox.addEventListener("keydown", (e) => {
+      const now = performance.now();
+      if (e.key === "Backspace" || e.key === "Delete") {
+        errorCount++;
+      }
+      if (!keyDownTimes[e.code]) {
+        keyDownTimes[e.code] = now;
+        if (lastKeyUpTime !== null) {
+          flightTimes.push(now - lastKeyUpTime);
+        }
+      }
+    });
+
+    typingBox.addEventListener("keyup", (e) => {
+      const now = performance.now();
+      if (keyDownTimes[e.code]) {
+        dwellTimes.push(now - keyDownTimes[e.code]);
+        delete keyDownTimes[e.code];
+      }
+      lastKeyUpTime = now;
+    });
+
+    async function submitSample() {
+      const username = document.getElementById("username").value.trim().toLowerCase();
+      const mode = document.getElementById("mode").value;
+
+      if (!username) return showResult("Please enter a username.", true);
+      if (typingBox.value !== targetPhrase) {
+        resetTracker();
+        return showResult("Text did not match the target phrase. Tracker reset—try again!", true);
+      }
+
+      const payload = {
+        username,
+        mode,
+        dwell_times: dwellTimes,
+        flight_times: flightTimes,
+        error_rate: errorCount / targetPhrase.length
+      };
+
+      const res = await fetch("/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      showResult(data.message, !data.ok);
+      resetTracker();
+    }
+
+    async function runEvaluation() {
+      const res = await fetch("/evaluate");
+      const data = await res.json();
+      showResult(data.message, !data.ok);
+    }
+
+    function showResult(msg, isError) {
+      resultDiv.style.display = "block";
+      resultDiv.className = isError ? "error" : "success";
+      resultDiv.innerText = msg;
+    }
+  </script>
+</body>
+</html>
