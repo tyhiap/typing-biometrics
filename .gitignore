@@ -1,0 +1,14 @@
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+.vscode/
+
+backend/data/*.csv
+
+
+
+#Environment Variables
+.env
+.env.*
